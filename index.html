@@ -1624,26 +1624,19 @@
     salvoLogPanel.style.height = Math.max(target, 120) + 'px'; // floor in case the sidebar is ever shorter than the chart card
   }
 
-  // Which turn's salvo actually destroyed the fleet: the one at which the
-  // running count of sunk ships first reaches the fleet size. Deliberately
-  // not "the last salvo in the log" — the fleet can go down while the
-  // exact Cruiser/Frigate layout is still ambiguous, and the
-  // disambiguating refires that follow are logged after it (same reason
-  // the status line below has two wordings). Returns -1 while the fleet
-  // is still afloat.
-  function fleetDestroyedTurn(){
-    let total, log;
-    try {
-      total = JSON.parse(game.ships_json()).length;
-      log = JSON.parse(game.log_json());
-    } catch { return -1; }
-    if (!total) return -1;
-    let sunk = 0;
-    for (const entry of log){
-      sunk += entry.sunk_names.length;
-      if (sunk >= total) return entry.turn;
-    }
-    return -1;
+  // Which turn's salvo ends the game: the last one in the log, but only
+  // once the game is actually over. The fleet can go down a salvo or
+  // three earlier, while the exact Cruiser/Frigate layout is still
+  // ambiguous, and the disambiguating refires that follow are logged
+  // after it (same reason the status line below has two wordings) -- the
+  // marker belongs on the final line of the log all the same, which is
+  // where the eye lands. Returns -1 while there is still anything to fire.
+  function finalSalvoTurn(){
+    let log = [];
+    try { log = JSON.parse(game.log_json()); } catch { return -1; }
+    if (!log.length) return -1;
+    if (!(game.is_won() && isFullyResolved())) return -1;
+    return log[log.length - 1].turn;
   }
 
   function appendLogEntry(salvo, fleetDestroyed){
@@ -1694,10 +1687,13 @@
     // runAutoPlay's loop or the disambiguation logic actually reads.
     if (!batchRunning){
       markFired(salvo.coords);
-      // `won` is still the PRE-fire value here — it is set further down,
-      // after this render block — so this is exactly "the fleet was afloat
-      // before this salvo and is not any more", i.e. this salvo sank it.
-      appendLogEntry(salvo, !won && game.is_won());
+      // The marker goes on the LAST salvo of the game, not on the one that
+      // sank the final ship — those differ in most games, because once
+      // is_won() flips there can still be 1-3 disambiguation refires before
+      // the Cruiser/Frigate layout is pinned down. This is gameTrulyDone()'s
+      // condition read live off the engine (`won` is still the pre-fire value
+      // at this point, set further down): "nothing is left to fire".
+      appendLogEntry(salvo, game.is_won() && isFullyResolved());
       refreshFleet();
       refreshBattleshipCross();
       refreshFullyEliminatedCells();
@@ -2107,10 +2103,10 @@
       logList.innerHTML = '<div class="log-empty">No salvos fired yet.</div>';
       let finalLog = [];
       try { finalLog = JSON.parse(game.log_json()); } catch { finalLog = []; }
-      const destroyedTurn = fleetDestroyedTurn();
+      const finalTurn = finalSalvoTurn();
       finalLog.forEach(entry => {
         markFired(entry.coords);
-        appendLogEntry(entry, entry.turn === destroyedTurn);
+        appendLogEntry(entry, entry.turn === finalTurn);
       });
       turnNo.textContent = game.turn();
       hitCount.textContent = countHits();

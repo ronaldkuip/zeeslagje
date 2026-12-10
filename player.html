@@ -1200,9 +1200,10 @@
         const i = coordToIdx(coord);
         cellEl(i)?.classList.add(opponentShipCells.has(i) ? 'flame' : 'wave');
       });
-      // `won` is still the pre-fire value here — set just below — so this
-      // is "our fleet was afloat before this salvo and is not any more".
-      appendLogEntry(salvo, !won && game.is_won());
+      // Marked on the LAST salvo of the game, not on the one that sank the
+      // final ship — disambiguation refires can follow is_won(). `won` is
+      // still the pre-fire value here, so this reads live off the engine.
+      appendLogEntry(salvo, game.is_won() && isFullyResolved());
       refreshFleet();
       refreshEnemyIdentified();
       turnNo.textContent = game.turn();
@@ -1644,9 +1645,9 @@
       if (salvo.result.split(' ').every(v => v === '0')){
         salvo.coords.forEach(coord => cellEl(coordToIdx(coord))?.classList.add('wave'));
       }
-      // Same pre-fire reading of `won` as takeAiTurn above; here it is
-      // the enemy fleet that went down.
-      appendLogEntry(salvo, !won && game.is_won());
+      // Same last-salvo condition as takeAiTurn above; here it is the
+      // enemy fleet that went down.
+      appendLogEntry(salvo, game.is_won() && isFullyResolved());
       refreshFleet();
       refreshShipIdentification();
       selected = [];
