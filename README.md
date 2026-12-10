@@ -404,6 +404,7 @@ src/
 ├── bin/
 │   ├── solve_boards_file.rs    # batch solver over a file of boards (the VPS production runs)
 │   ├── audit_waste.rs          # replays the AI and classifies every shot against an independent model
+│   ├── play_games.rs           # plays a few boards and dumps each game's full salvo log as JSON
 │   └── measure_identifiability.rs  # is the Cruiser/Frigate layout recoverable from the bags alone?
 ├── controller/
 │   └── game.rs                 # the #[wasm_bindgen] Game API — the only thing JS calls
