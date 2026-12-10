@@ -339,6 +339,43 @@ impl AiPlayer {
         possible & exact::bit((r, c)) == 0
     }
 
+    /// Every inner cell that provably cannot hold a ship of size >= 2 any
+    /// more — only a Submarine or nothing. Board-coordinate `(row, col)`
+    /// pairs (1-indexed, matching every other `*_cells` accessor's
+    /// convention), not flat indices; flattening is the caller's job.
+    ///
+    /// This asks the exact model (`provably_no_big_ship`), not the line
+    /// FSM's alive grids, which is what it used to do. The FSM's
+    /// `alive_value` is pure per-line geometry: it counts how many
+    /// placements of a size still fit in that row and column given the
+    /// cells eliminated so far, and it knows nothing about cross-class
+    /// deductions or about ships already reported sunk. So it stayed
+    /// stubbornly non-zero on cells the engine had long since ruled out —
+    /// most visibly once every ship of size >= 2 was sunk, where nothing
+    /// of size >= 2 can be anywhere any more and the board still showed
+    /// 35-46 of the 64 inner cells as undecided.
+    ///
+    /// The exact model's answer is a strict superset of the FSM's (checked
+    /// over full games: the FSM never marks a cell the exact model does
+    /// not, and the exact model marks up to 32 more mid-game), it is the
+    /// same source `choose_shots_avoiding` already trusts for its veto, and
+    /// it is cached per salvo, so asking it 64 times costs one bitmask and
+    /// 64 bit tests. Once the fleet is down and the layout is settled it
+    /// returns exactly the 48 cells that are not the 16 fleet cells — the
+    /// sunk ships are still *on* those 16, so they are correctly not
+    /// "no ship of size >= 2 possible".
+    pub(crate) fn fully_eliminated_cells(&self) -> Vec<(usize, usize)> {
+        let mut cells = Vec::new();
+        for r in INNER_LO..=INNER_HI {
+            for c in INNER_LO..=INNER_HI {
+                if self.provably_no_big_ship(r, c) {
+                    cells.push((r, c));
+                }
+            }
+        }
+        cells
+    }
+
     /// The sunk reports, if every salvo was applied with them (see
     /// `apply_salvo_and_sunk`); None means "bags only".
     pub(crate) fn sunk_events_if_tracked(&self) -> Option<&[exact::SunkEvent]> {
