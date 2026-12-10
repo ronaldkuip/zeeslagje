@@ -536,6 +536,16 @@
     font-weight:600;
     margin-top:2px;
   }
+  .log-entry .destroyed{
+    display:block;
+    color:var(--ink);
+    font-weight:700;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    margin-top:4px;
+    padding-top:4px;
+    border-top:1px solid rgba(138,124,92,0.35);
+  }
   .log-empty{
     font-family:'IBM Plex Mono', monospace;
     font-size:12px;
@@ -1614,7 +1624,29 @@
     salvoLogPanel.style.height = Math.max(target, 120) + 'px'; // floor in case the sidebar is ever shorter than the chart card
   }
 
-  function appendLogEntry(salvo){
+  // Which turn's salvo actually destroyed the fleet: the one at which the
+  // running count of sunk ships first reaches the fleet size. Deliberately
+  // not "the last salvo in the log" — the fleet can go down while the
+  // exact Cruiser/Frigate layout is still ambiguous, and the
+  // disambiguating refires that follow are logged after it (same reason
+  // the status line below has two wordings). Returns -1 while the fleet
+  // is still afloat.
+  function fleetDestroyedTurn(){
+    let total, log;
+    try {
+      total = JSON.parse(game.ships_json()).length;
+      log = JSON.parse(game.log_json());
+    } catch { return -1; }
+    if (!total) return -1;
+    let sunk = 0;
+    for (const entry of log){
+      sunk += entry.sunk_names.length;
+      if (sunk >= total) return entry.turn;
+    }
+    return -1;
+  }
+
+  function appendLogEntry(salvo, fleetDestroyed){
     if (logList.querySelector('.log-empty')) logList.innerHTML = '';
     const entry = document.createElement('div');
     entry.className = 'log-entry';
@@ -1624,7 +1656,10 @@
     const sunkLine = salvo.sunk_names.length
       ? `<span class="sunk">⚓ ${salvo.sunk_names.join(', ')} sunk</span>`
       : '';
-    entry.innerHTML = `<span class="turn">T${String(salvo.turn).padStart(2,'0')}</span><span class="coords">${salvo.coords.join(' · ')}</span> → <span class="result">${salvo.result}</span>${discoveredLines}${sunkLine}`;
+    const destroyedLine = fleetDestroyed
+      ? `<span class="destroyed">☠ Enemy fleet destroyed</span>`
+      : '';
+    entry.innerHTML = `<span class="turn">T${String(salvo.turn).padStart(2,'0')}</span><span class="coords">${salvo.coords.join(' · ')}</span> → <span class="result">${salvo.result}</span>${discoveredLines}${sunkLine}${destroyedLine}`;
     logList.prepend(entry);
   }
 
@@ -1659,7 +1694,10 @@
     // runAutoPlay's loop or the disambiguation logic actually reads.
     if (!batchRunning){
       markFired(salvo.coords);
-      appendLogEntry(salvo);
+      // `won` is still the PRE-fire value here — it is set further down,
+      // after this render block — so this is exactly "the fleet was afloat
+      // before this salvo and is not any more", i.e. this salvo sank it.
+      appendLogEntry(salvo, !won && game.is_won());
       refreshFleet();
       refreshBattleshipCross();
       refreshFullyEliminatedCells();
@@ -2069,9 +2107,10 @@
       logList.innerHTML = '<div class="log-empty">No salvos fired yet.</div>';
       let finalLog = [];
       try { finalLog = JSON.parse(game.log_json()); } catch { finalLog = []; }
+      const destroyedTurn = fleetDestroyedTurn();
       finalLog.forEach(entry => {
         markFired(entry.coords);
-        appendLogEntry(entry);
+        appendLogEntry(entry, entry.turn === destroyedTurn);
       });
       turnNo.textContent = game.turn();
       hitCount.textContent = countHits();
