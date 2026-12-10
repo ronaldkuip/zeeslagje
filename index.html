@@ -900,6 +900,7 @@
   let suggested = [];     // array of flat indices from ai_suggest
   let won = false;
   let fleetClearedShown = false; // true once the "all size >=2 ships sunk" popup has fired this game
+  let fleetDownLogged = false;   // true once the salvo log has been given its "fleet destroyed" line this game
 
   // `won` (every real ship cell hit at least once) can flip true BEFORE
   // the Cruiser/Frigate exact layout is disambiguated — a disambiguation
@@ -912,6 +913,24 @@
   // for the identical reason — see its doc comment.
   function gameTrulyDone(){
     return won && isFullyResolved();
+  }
+
+  // When the game is over AS A GAME, Submarines deliberately left out of
+  // it. They are single cells with nothing to deduce from: once every
+  // ship of size >=2 is sunk and its layout is resolved, the interesting
+  // part is finished and Auto-play stops right there (see runAutoPlay's
+  // `cleared`), leaving the Submarines afloat. gameTrulyDone()/is_won()
+  // need literally every cell hit, so they can stay false long after
+  // that — a dozen salvos of blind single-cell hunting later, if the
+  // player keeps going at all. is_won() is still accepted as a first
+  // branch, for the player who does mop them all up.
+  function sessionFinished(){
+    if (game.is_won()) return true;
+    let ships;
+    try { ships = JSON.parse(game.ships_json()); } catch { return false; }
+    return ships.length > 0
+      && ships.filter(s => s.size >= 2).every(s => s.sunk)
+      && isFullyResolved();
   }
   let autoPlayRunning = false;
   let batchRunning = false;
@@ -1624,18 +1643,15 @@
     salvoLogPanel.style.height = Math.max(target, 120) + 'px'; // floor in case the sidebar is ever shorter than the chart card
   }
 
-  // Which turn's salvo ends the game: the last one in the log, but only
-  // once the game is actually over. The fleet can go down a salvo or
-  // three earlier, while the exact Cruiser/Frigate layout is still
-  // ambiguous, and the disambiguating refires that follow are logged
-  // after it (same reason the status line below has two wordings) -- the
-  // marker belongs on the final line of the log all the same, which is
-  // where the eye lands. Returns -1 while there is still anything to fire.
-  function finalSalvoTurn(){
+  // Which turn's salvo carries the "fleet destroyed" line when a whole
+  // game is re-rendered from its log at once (the batch path below). A
+  // batch run fires until sessionFinished(), so the salvo that ended it
+  // is simply the last one logged — no need to replay the running sunk
+  // count. Returns -1 for a game that did not finish.
+  function fleetDownTurn(){
     let log = [];
     try { log = JSON.parse(game.log_json()); } catch { return -1; }
-    if (!log.length) return -1;
-    if (!(game.is_won() && isFullyResolved())) return -1;
+    if (!log.length || !sessionFinished()) return -1;
     return log[log.length - 1].turn;
   }
 
@@ -1687,13 +1703,12 @@
     // runAutoPlay's loop or the disambiguation logic actually reads.
     if (!batchRunning){
       markFired(salvo.coords);
-      // The marker goes on the LAST salvo of the game, not on the one that
-      // sank the final ship — those differ in most games, because once
-      // is_won() flips there can still be 1-3 disambiguation refires before
-      // the Cruiser/Frigate layout is pinned down. This is gameTrulyDone()'s
-      // condition read live off the engine (`won` is still the pre-fire value
-      // at this point, set further down): "nothing is left to fire".
-      appendLogEntry(salvo, game.is_won() && isFullyResolved());
+      // The marker goes on the salvo that ended the game, once, latched:
+      // sessionFinished() stays true for every salvo after it, and the
+      // player is free to keep firing at the Submarines it ignores.
+      const fleetJustDown = !fleetDownLogged && sessionFinished();
+      if (fleetJustDown) fleetDownLogged = true;
+      appendLogEntry(salvo, fleetJustDown);
       refreshFleet();
       refreshBattleshipCross();
       refreshFullyEliminatedCells();
@@ -1726,6 +1741,8 @@
       // there a suggested shot", so it's correct regardless of which tier
       // (ordinary, capped refire, or last-resort) could still resolve it.
       const layoutsResolved = isFullyResolved();
+      // Same condition sessionFinished() checks, kept spelled out here
+      // for the comment above it.
       if (bigShipsSunk && layoutsResolved){
         fleetClearedShown = true;
         // No popup here — the auto-play button turning green (see
@@ -2103,10 +2120,10 @@
       logList.innerHTML = '<div class="log-empty">No salvos fired yet.</div>';
       let finalLog = [];
       try { finalLog = JSON.parse(game.log_json()); } catch { finalLog = []; }
-      const finalTurn = finalSalvoTurn();
+      const downTurn = fleetDownTurn();
       finalLog.forEach(entry => {
         markFired(entry.coords);
-        appendLogEntry(entry, entry.turn === finalTurn);
+        appendLogEntry(entry, entry.turn === downTurn);
       });
       turnNo.textContent = game.turn();
       hitCount.textContent = countHits();
@@ -2150,6 +2167,7 @@
     selected = [];
     won = false;
     fleetClearedShown = false;
+    fleetDownLogged = false;
     fireBtn.disabled = true;
     useAdvisoryBtn.disabled = false;
     autoPlayBtn.disabled = false;

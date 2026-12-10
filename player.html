@@ -823,6 +823,7 @@
     let suggested = [];     // array of flat indices from ai_suggest
     let won = false;
     let fleetClearedShown = false; // true once the "all size >=2 ships sunk" state has been marked this game
+    let fleetDownLogged = false;   // true once this board's salvo log has been given its "fleet destroyed" line this game
     let autoPlayRunning = false;
     let fleetFrame = null;  // every board gets one (see buildGrid) — placementMode toggles 'legal' as the fleet is painted, others just set it unconditionally
     let frozen = false;     // placementMode only — true once the placed fleet has been locked in and turned into a real game
@@ -1200,10 +1201,15 @@
         const i = coordToIdx(coord);
         cellEl(i)?.classList.add(opponentShipCells.has(i) ? 'flame' : 'wave');
       });
-      // Marked on the LAST salvo of the game, not on the one that sank the
-      // final ship — disambiguation refires can follow is_won(). `won` is
-      // still the pre-fire value here, so this reads live off the engine.
-      appendLogEntry(salvo, game.is_won() && isFullyResolved());
+      // Marked once, on the salvo that ended the session, using the very
+      // same isSessionFinished() the log heading's "(session finished)"
+      // shows — so the line and the heading can never disagree. On this
+      // Submarine-free board that is simply "every ship of ours is sunk
+      // and the layout is resolved"; the latch is there because the
+      // predicate stays true for any salvo after it.
+      const fleetJustDown = !fleetDownLogged && isSessionFinished();
+      if (fleetJustDown) fleetDownLogged = true;
+      appendLogEntry(salvo, fleetJustDown);
       refreshFleet();
       refreshEnemyIdentified();
       turnNo.textContent = game.turn();
@@ -1645,9 +1651,13 @@
       if (salvo.result.split(' ').every(v => v === '0')){
         salvo.coords.forEach(coord => cellEl(coordToIdx(coord))?.classList.add('wave'));
       }
-      // Same last-salvo condition as takeAiTurn above; here it is the
-      // enemy fleet that went down.
-      appendLogEntry(salvo, game.is_won() && isFullyResolved());
+      // Same latched isSessionFinished() as takeAiTurn above; here it is
+      // the enemy fleet that went down, and on this board the predicate
+      // deliberately ignores the Submarines still afloat — exactly where
+      // Auto-play stops.
+      const fleetJustDown = !fleetDownLogged && isSessionFinished();
+      if (fleetJustDown) fleetDownLogged = true;
+      appendLogEntry(salvo, fleetJustDown);
       refreshFleet();
       refreshShipIdentification();
       selected = [];
@@ -1751,6 +1761,7 @@
       selected = [];
       won = false;
       fleetClearedShown = false;
+      fleetDownLogged = false;
       fireBtn.disabled = true;
       useAdvisoryBtn.disabled = false;
       autoPlayBtn.disabled = false;
