@@ -5,4 +5,6 @@
 /identifiability.csv
 /fast_solves.jsonl
 /.auth_secret
+/server.log
+/fulltest
 __pycache__/
